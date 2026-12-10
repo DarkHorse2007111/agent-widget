@@ -1,114 +1,285 @@
 # Agent 额度小组件
 
-把 **Claude**、**Gemini（Antigravity）** 和 **ChatGPT（Codex）** 的剩余额度，做成苹果电量小组件那样的圆环，贴在 Mac 桌面上。
+把 **Claude**、**Gemini（Antigravity）** 和 **ChatGPT（Codex）** 还剩多少额度，做成苹果电量那样的圆环，放在 **Mac / Windows 桌面**和 **iPhone 主屏幕**上。
 
-![效果图](docs/screenshot.png)
+用 AI 写东西写到一半，突然提示“额度用完了”？装上这个，一眼就能看到每家还剩多少、多久后恢复。
 
-- 在 Claude 桌面版、Claude Code、Antigravity 里聊天，圆环会自动更新，不用开着终端
-- 每个圆环下面显示多久后重置
-- 剩余不到 20% 时圆环变红
-- 开机自动启动；拖动可以移动位置，右键可以“立即刷新”或“退出”
+**Mac 桌面**
 
-## 能显示什么
+![Mac 效果图](docs/screenshot.png)
 
-| 圆环 | 含义 |
+**Windows 桌面**
+
+![Windows 效果图](docs/windows.png)
+
+- 圆环越满，剩得越多；**剩余不到 20% 时圆环变红**
+- 每个圆环下面的小字是**多久后恢复**
+- 在 AI 里正常聊天，圆环会自己更新，不用管它
+- 开机自动启动；按住可以拖到任意位置；右键可以“立即刷新”或“退出”
+- **用哪家就显示哪家**：只用 Claude 就只显示 Claude，三家都用就都显示
+- 免费、开源，**不收集任何数据**，所有东西都在你自己的设备上
+
+---
+
+## 目录
+
+- [圆环是什么意思](#圆环是什么意思)
+- [使用前提（先看这里）](#使用前提先看这里)
+- [安装：Mac](#安装mac)
+- [安装：Windows](#安装windows)
+- [iPhone 小组件](#iphone-小组件)
+- [只显示其中几家 / 调整顺序](#只显示其中几家--调整顺序)
+- [常见问题](#常见问题)
+- [安卓手机](#安卓手机)
+- [隐私和原理](#隐私和原理)
+- [卸载](#卸载)
+
+---
+
+## 圆环是什么意思
+
+| 圆环 | 意思 |
 | --- | --- |
-| Mac | 电脑电量（充电时显示闪电） |
-| Claude 5h | Claude 5 小时窗口的剩余额度 |
-| Claude 7天 | Claude 每周额度的剩余 |
-| Gemini 5h | Antigravity 里 Gemini 的 5 小时额度 |
-| Gemini 周 | Antigravity 里 Gemini 的每周额度 |
-| Codex 5h | Codex 的 5 小时额度（登录过 Codex 才显示） |
-| Codex 周 | Codex 的每周额度（登录过 Codex 才显示；免费账号可能只有其中一个） |
+| 电量（绿色） | 电脑或手机的电量，充电时显示闪电。台式机没有电池就不显示 |
+| Claude 5h（橙色） | Claude 每 5 小时的额度还剩多少 |
+| Claude 7天（橙色） | Claude 每周的额度还剩多少 |
+| Gemini 5h（蓝色） | Antigravity 里 Gemini 每 5 小时的额度还剩多少 |
+| Gemini 周（蓝色） | Antigravity 里 Gemini 每周的额度还剩多少 |
+| Codex 5h（银灰） | Codex 每 5 小时的额度还剩多少 |
+| Codex 周（银灰） | Codex 每周的额度还剩多少 |
 
-## 使用前提（请先看这里）
+数字是**剩余**的百分比，不是已经用掉的。“—” 表示还没拿到数据。
 
-- **macOS 14 或更高版本**
-- **Claude 圆环**：需要 Claude **Pro / Max 订阅**，并且在 **Claude Code** 里登录过（终端里输入 `claude` 登录一次即可）。
-  Claude 桌面版和 Claude Code 用的是同一份额度，所以桌面版里聊天也会算进去。
-- **Gemini 圆环**：需要安装并登录 **Antigravity 应用**，用的时候应用要开着。
-- **Codex 圆环**：用 ChatGPT 账号登录过 **Codex**（命令行 `codex` 或 Codex 应用都可以）。没登录就不显示这两个圆环。
-  🧪 **实验功能**：作者还没用真实账号测过 Codex 额度接口。如果圆环一直不出现或数字不对，请运行下面「想看详细日志」里的命令，把输出贴到 GitHub Issues（输出里只有额度数字，没有登录令牌）。
-- ⚠️ **用中转站、第三方 API key 的用户，额度圆环会一直显示“—”**。这个工具只支持官方订阅账号。
-- 只用其中一家也可以，没用到的那一家会显示“—”。
+---
 
-## 安装（三步）
+## 使用前提（先看这里）
 
-**第 1 步：装苹果命令行工具**（只需一次，已经装过的会提示 already installed）
+三家不用全都有，**有哪家就显示哪家**。
 
-打开“终端”应用，粘贴这行，回车，按弹窗提示安装：
+- **Claude**：需要 Claude **Pro 或 Max 订阅**，并且在 **Claude Code** 里登录过一次（在终端里输入 `claude`，按提示登录）。
+  Claude 网页版、桌面版和 Claude Code 用的是同一份额度，所以在哪里聊天都会算进去。
+- **Gemini**：需要安装并登录 **Antigravity 应用**，而且**用的时候 Antigravity 要开着**（数据是从它那里读的）。
+- **Codex（ChatGPT）**：需要用 **ChatGPT 账号**登录过 Codex，免费账号也可以。推荐用命令行版：装好后在终端里运行 `codex login`，按提示登录。
+  🧪 **实验功能**：作者还没用真实账号测过 Codex 的额度。如果圆环一直不出现或数字不对，请按「常见问题」里的方法导出日志，发到 GitHub Issues。
+
+⚠️ **用中转站、第三方 API key 的，额度圆环会一直显示“—”**。这个工具只支持官方订阅账号。
+
+---
+
+## 安装：Mac
+
+需要 **macOS 14 或更高版本**。
+
+**第 1 步：装苹果命令行工具**（只需要装一次）
+
+打开“终端”应用（在“启动台 → 其他”里，或者按 ⌘ + 空格 搜索“终端”），粘贴下面这行，按回车，然后按弹窗提示安装：
 
 ```bash
 xcode-select --install
 ```
 
+如果提示 already installed，说明已经装过了，直接下一步。
+
 **第 2 步：下载本项目**
 
-点本页上方绿色的 **Code** 按钮 → **Download ZIP**，下载后双击解压，得到 `agent-widget-main` 文件夹。
+点本页上方绿色的 **Code** 按钮 → **Download ZIP**。下载后双击解压，会得到一个 `agent-widget-main` 文件夹。
 
-> GitHub 打不开或下载慢，可以让朋友把压缩包发给你，效果一样。
+> GitHub 打不开或下载很慢，可以让朋友把压缩包发给你，效果一样。
 
 **第 3 步：安装**
 
-打开“终端”，粘贴下面这行回车（默认 ZIP 解压在“下载”文件夹里）：
+打开 `agent-widget-main` 文件夹，双击 **`安装.command`**。
+
+如果提示“无法验证开发者”：点“完成”，打开 **系统设置 → 隐私与安全性**，往下滑找到它，点 **仍要打开**。
+
+也可以在终端里粘贴这行，按回车（默认压缩包解压在“下载”文件夹里）：
 
 ```bash
 cd ~/Downloads/agent-widget-main && bash install.sh
 ```
 
-也可以直接双击文件夹里的 **`安装.command`**。如果提示“无法验证开发者”，点“完成”，然后打开 **系统设置 → 隐私与安全性**，往下滑找到它，点 **仍要打开**。
-
-安装过程中会弹出：“security 想要访问钥匙串中的 Claude Code-credentials”，请点 **始终允许**（原因见下面「隐私」一节）。
+安装过程中如果弹出“security 想要访问钥匙串中的 Claude Code-credentials”，请点 **始终允许**（原因见「隐私和原理」）。用了 Codex 的话，可能还会弹一次 “Codex Auth”，同样点始终允许。
 
 装好后，桌面右上角会出现小组件。
+
+---
+
+## 安装：Windows
+
+需要 **Windows 10 或 11**。不用另外装任何软件，系统自带的东西就够了。
+
+**第 1 步：下载本项目**
+
+点本页上方绿色的 **Code** 按钮 → **Download ZIP**。下载后右键压缩包 → **全部解压缩**。
+
+**第 2 步：安装**
+
+打开解压出来的文件夹，进入 **`windows`** 文件夹，双击 **`安装.bat`**。
+
+- 如果弹出蓝色的“Windows 已保护你的电脑”：点 **更多信息** → **仍要运行**。这是因为文件是从网上下载的，不是程序有问题。
+- 会弹出一个黑色窗口，看到“安装完成”就好了，按任意键关掉。
+
+装好后，桌面右上角会出现小组件。
+
+> 安装时会在你的电脑上现场编译出小组件程序。个别杀毒软件可能会误报（因为程序没有付费签名，又会读取 AI 的登录文件）。代码全部公开在 `windows/AgentWidget.cs`，可以自己检查。
+
+**`windows` 文件夹里的几个文件**
+
+| 文件 | 干什么用 |
+| --- | --- |
+| `安装.bat` | 安装，也用来更新到新版本 |
+| `卸载.bat` | 卸载 |
+| `排查问题.bat` | 圆环一直显示“—”时用，会弹出一份日志 |
+| `演示数据.bat` | 还没装任何 AI、只想先看看效果：填入一组假数据 |
+| `清除演示数据.bat` | 删掉上面的假数据（真数据不受影响） |
+
+---
+
+## iPhone 小组件
+
+iPhone 自己拿不到这些额度，要靠电脑帮忙：**电脑上的小组件会把数据存一份到 iCloud 云盘，iPhone 再从 iCloud 云盘读**。
+
+**需要准备**
+
+- 一台已经装好本小组件的 **Mac 或 Windows 电脑**
+- 电脑和 iPhone 登录**同一个 Apple ID**，并且都打开了 **iCloud 云盘**
+  - Windows 电脑要先装 **iCloud for Windows**（微软商店里免费下载），登录后勾选“iCloud 云盘”
+- iPhone 上安装免费的 **Scriptable** 应用（App Store 里搜 Scriptable）
+
+**第 1 步：确认数据已经同步过去**
+
+电脑上的小组件运行几分钟后，iPhone 的“文件”应用 → iCloud 云盘里会出现一个 **AgentWidget** 文件夹，里面有 `agent-usage.json`。看到它再往下做。
+
+**第 2 步：告诉 Scriptable 数据在哪**
+
+打开 Scriptable → 左上角的 **设置** → **File Bookmarks** → 添加一个书签 → 选择 iCloud 云盘里的 **AgentWidget** 文件夹 → 书签名字填 **`AgentWidget`**（大小写要一样）。
+
+**第 3 步：把脚本放进 Scriptable**
+
+1. 在 iPhone 浏览器里打开本项目的 [`ios/AgentUsage.js`](ios/AgentUsage.js)，点右上角的 **Raw**，全选、复制。
+2. 打开 Scriptable，点右上角 **+** 新建脚本，粘贴进去。
+3. 点最上面的标题，把名字改成 **AgentUsage**。
+4. 点右下角 ▶ 运行一次，能看到圆环预览就成功了。
+
+**第 4 步：放到主屏幕或锁屏**
+
+- **主屏幕**：长按主屏幕空白处 → 左上角“编辑” → 添加小组件 → 找到 **Scriptable** → 选**中号** → 添加。然后长按这个小组件 → **编辑小组件** → Script 选 **AgentUsage**。
+- **锁屏**：长按锁屏 → 自定 → 锁定屏幕 → 添加小组件 → Scriptable，同样选 AgentUsage。
+  长方形显示 4 个额度，圆形显示 1 个，日期那一行显示一句欢迎语。
+
+**要知道的几件事**
+
+- 小组件多久刷新一次是 iPhone 系统决定的，一般十几分钟到半小时一次。**打开 Scriptable 运行一次 AgentUsage，会马上刷新**。
+- 数据来自电脑，**电脑关机或睡眠时，手机上的数字就不会变**。
+- 一直显示“等待电脑同步…”：检查第 1 步的文件在不在、第 2 步书签的名字对不对。
+
+---
+
+## 只显示其中几家 / 调整顺序
+
+默认是自动的：哪家有数据就显示哪家，再加上电量。想自己决定显示哪几家、按什么顺序：
+
+**Mac**：打开“终端”，粘贴这行回车（按你想要的顺序写，`mac` 是电量，不想要就去掉）：
+
+```bash
+echo '{"show": ["mac", "claude", "codex"]}' > ~/.agent-widget/config.json
+```
+
+**Windows**：在开始菜单搜索 **PowerShell** 打开，粘贴这行回车（`pc` 是电量）：
+
+```powershell
+'{"show": ["pc", "claude", "codex"]}' | Set-Content "$env:USERPROFILE\.agent-widget\config.json"
+```
+
+几秒后生效。想恢复自动，把 `.agent-widget` 文件夹里的 `config.json` 删掉就行。
+
+**iPhone**：长按小组件 → **编辑小组件** → **Parameter** 一栏填名字，用空格隔开，比如 `iphone claude codex`，或者只填 `codex`。清空就恢复自动。
+
+能填的名字：`claude`、`gemini`、`codex`，以及电量（Mac 填 `mac`，Windows 填 `pc`，iPhone 填 `iphone`）。
+
+---
 
 ## 常见问题
 
 **圆环一直显示“—”**
-- Claude：确认是官方 Pro/Max 订阅，并且在终端里运行过 `claude` 并登录。
-- Gemini：确认 Antigravity 应用是开着的，并且已经登录。
-- Codex 圆环不出现：确认用 ChatGPT 账号登录了 Codex（不是 API key 登录）。
-- 右键小组件 →「立即刷新」，等几秒再看。
+
+- **Claude**：确认是官方 Pro / Max 订阅，并且在终端里运行过 `claude` 登录。
+- **Gemini**：确认 Antigravity 应用开着，并且已经登录。
+- **Codex**：确认用 ChatGPT 账号登录过 Codex（不是用 API key 登录）。
+- 右键小组件 →“立即刷新”，等几秒再看。
+
+还不行的话，导出一份日志发到 GitHub Issues（日志里只有“成功/失败”和原因，**没有登录令牌**）：
+
+- **Mac**：在终端运行
+  ```bash
+  AGENT_WIDGET_DEBUG=1 python3 ~/.agent-widget/fetcher.py --force
+  ```
+- **Windows**：双击 `windows` 文件夹里的 `排查问题.bat`，会自动弹出日志。
 
 **Claude 圆环很久不动了**
-Claude Code 的登录令牌隔一段时间会过期。在终端里打开一次 `claude`，令牌会自动续上，圆环一两分钟内就会恢复。
+
+Claude Code 的登录会隔一段时间过期。在终端里打开一次 `claude`，登录会自动续上，圆环一两分钟内就恢复。Codex 同理，打开一次 Codex 就行。
 
 **多久更新一次？**
-Claude 最多每 2 分钟查一次（太频繁会被限流），Gemini 大约每分钟一次。电脑睡眠时不会查。
 
-**想看详细日志排查问题**
-
-```bash
-AGENT_WIDGET_DEBUG=1 python3 ~/.agent-widget/fetcher.py --force
-```
+Claude 和 Codex 最多每 2 分钟查一次（太频繁会被限制），Gemini 大约每分钟一次。电脑睡眠时不查。
 
 **小组件挡住了别的东西**
-用鼠标按住小组件拖到别的位置，位置会被记住。
+
+按住小组件拖到别的位置，位置会被记住。
+
+**换了新版本怎么更新？**
+
+重新下载 ZIP，再装一次就行（Mac 双击 `安装.command`，Windows 双击 `安装.bat`），会自动覆盖旧版本。
+
+---
+
+## 安卓手机
+
+本项目不做安卓版。安卓上可以试试这些现成的应用（第三方应用，作者没有用过，请自己判断）：
+
+- **AI Usage: Claude, Codex & more**（Google Play）：支持 Claude、Codex、Gemini CLI、Antigravity 等
+- **[CodexMeter](https://github.com/KyoMio/CodexMeter)**：开源的安卓额度面板，支持 Codex 等
+
+---
 
 ## 隐私和原理
 
-这个工具**不收集任何数据，也没有服务器**，所有东西都在你自己的电脑上。
+这个工具**不收集任何数据，也没有服务器**，所有东西都在你自己的设备上。登录令牌只在内存里用一次，**不保存、不打印、不发给其他地方，也不会修改或刷新你的登录**。
 
-- **Claude**：读取 Claude Code 存在钥匙串里的登录令牌，用它向 Anthropic 官方地址 `api.anthropic.com` 查询用量。令牌只在内存里用一次，不保存、不打印、不发给其他地方。
-- **Codex**：读取 Codex 的登录信息（`~/.codex/auth.json`，或钥匙串里的 “Codex Auth”），向 OpenAI 官方地址 `chatgpt.com` 查询用量。只读，不刷新、不改写你的登录信息。令牌过期时打开一次 Codex 就会续上。
-- **Gemini**：Antigravity 应用运行时会在本机开一个本地服务，小组件只连 `127.0.0.1`（你自己的电脑）去问额度，不对外发请求，也不读取你的 Google 账号令牌。
-- **备用来源**：安装时会把 Claude Code 和 Antigravity 命令行版（`agy`）的状态栏接到本工具的采集脚本上。如果你原来设置过状态栏，原来的显示会保留；两个配置文件都会先备份，卸载时自动还原。
+| | Mac | Windows | 查询地址 |
+| --- | --- | --- | --- |
+| Claude | 钥匙串里的 “Claude Code-credentials” | `%USERPROFILE%\.claude\.credentials.json` | Anthropic 官方 `api.anthropic.com` |
+| Codex | `~/.codex/auth.json` 或钥匙串里的 “Codex Auth” | `%USERPROFILE%\.codex\auth.json` 或凭据管理器 | OpenAI 官方 `chatgpt.com` |
+| Gemini | Antigravity 开在本机的服务 | 同左 | 只连 `127.0.0.1`（你自己的电脑），不对外发请求 |
 
-⚠️ 上面三个查询接口都是**非官方的**（没有公开文档），官方更新后可能失效。失效时小组件不会崩，会继续显示状态栏采集到的数据，等本项目更新即可。
+- 查到的额度存在 `.agent-widget` 文件夹里（Mac 在 `~/.agent-widget`，Windows 在 `%USERPROFILE%\.agent-widget`），并同步一份到 iCloud 云盘的 `AgentWidget` 文件夹给 iPhone 用。
+- Mac 版安装时还会把 Claude Code 和 Antigravity 命令行版（`agy`）的状态栏接到本工具上，作为备用数据来源。如果你原来设置过状态栏，原来的显示会保留；配置文件会先备份，卸载时自动还原。
 
-全部代码都在本仓库里，可以自己检查：
-- `Sources/main.swift` 小组件界面
-- `scripts/fetcher.py` 主动查询额度
-- `scripts/collector.py` 状态栏采集
+⚠️ 这三个查询接口都是**非官方的**（没有公开文档），官方更新后可能失效。失效时小组件不会崩，只是对应的圆环显示“—”，等本项目更新即可。
+
+---
 
 ## 卸载
 
-```bash
-cd ~/Downloads/agent-widget-main && bash uninstall.sh
-```
+- **Mac**：双击 `卸载.command`，或在终端运行 `cd ~/Downloads/agent-widget-main && bash uninstall.sh`
+- **Windows**：双击 `windows` 文件夹里的 `卸载.bat`
+- **iPhone**：删掉主屏幕上的小组件，在 Scriptable 里删掉 AgentUsage 脚本
 
-或者双击 **`卸载.command`**。会删掉小组件和 `~/.agent-widget` 数据文件夹，并还原状态栏配置。
+电脑上卸载会删掉小组件、开机启动和 `.agent-widget` 数据文件夹。iCloud 云盘里的 `AgentWidget` 文件夹不会动，不需要的话可以自己删掉。
+
+---
+
+## 项目里都有什么
+
+| 位置 | 内容 |
+| --- | --- |
+| `Sources/main.swift` | Mac 小组件界面 |
+| `scripts/fetcher.py` | Mac 查询额度 |
+| `scripts/collector.py` | Mac 状态栏采集（备用数据来源） |
+| `windows/AgentWidget.cs` | Windows 版（界面和查询都在这一个文件里） |
+| `ios/AgentUsage.js` | iPhone 小组件（Scriptable 脚本） |
 
 ## 许可
 
-MIT，随便用，保留署名即可。
+MIT，随便用，保留署名即可。作者：Kai

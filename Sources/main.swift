@@ -18,6 +18,7 @@ struct Ring: Identifiable {
 let clay = Color(red: 0.85, green: 0.47, blue: 0.34)     // Claude 陶土橙
 let geminiBlue = Color(red: 0.30, green: 0.55, blue: 0.96)
 let codexSilver = Color(red: 0.86, green: 0.88, blue: 0.92)  // ChatGPT 黑白配色，用浅银灰
+let codeSymbol = "chevron.left.forwardslash.chevron.right"
 let appleGreen = Color(red: 0.19, green: 0.82, blue: 0.35)
 let lowRed = Color(red: 1.0, green: 0.27, blue: 0.23)
 
@@ -138,20 +139,37 @@ final class WidgetModel: ObservableObject {
         guard let w = (readJSON("codex.json")?[key]) as? [String: Any], let used = num(w["used_percentage"]) else { return nil }
         let reset = num(w["resets_at"])
         let pct = (reset ?? .infinity) < Date().timeIntervalSince1970 ? 100 : max(0, 100 - used)
-        return Ring(id: "x-\(key)", label: label, symbol: "chevron.left.forwardslash.chevron.right",
+        return Ring(id: "x-\(key)", label: label, symbol: codeSymbol,
                     pct: pct, color: codexSilver, sub: countdown(reset))
     }
 
+    // 显示哪几家：~/.agent-widget/config.json 写 {"show": ["mac", "claude", "codex"]} 可以手动指定（按写的顺序）；
+    // 没有这个文件就自动：哪家有数据显示哪家，再加上 Mac 电量。一家数据都没有（刚装好）就三家都显示“—”。
     func reload() {
         let (bat, onAC) = battery()
-        let codex = [codexRing("five_hour", label: "Codex 5h"), codexRing("weekly", label: "Codex 周")].compactMap { $0 }
-        rings = [
-            Ring(id: "mac", label: "Mac", symbol: onAC ? "bolt.fill" : "laptopcomputer", pct: bat, color: appleGreen, sub: onAC ? "充电中" : ""),
-            claudeRing("five_hour", label: "Claude 5h"),
-            claudeRing("seven_day", label: "Claude 7天"),
-            geminiRing(match: ["5h", "five"], label: "Gemini 5h", id: "g-5h"),
-            geminiRing(match: ["week", "7d"], label: "Gemini 周", id: "g-week"),
-        ] + codex
+        let mac = Ring(id: "mac", label: "Mac", symbol: onAC ? "bolt.fill" : "laptopcomputer", pct: bat, color: appleGreen, sub: onAC ? "充电中" : "")
+        let claude = [claudeRing("five_hour", label: "Claude 5h"), claudeRing("seven_day", label: "Claude 7天")]
+        let gemini = [geminiRing(match: ["5h", "five"], label: "Gemini 5h", id: "g-5h"),
+                      geminiRing(match: ["week", "7d"], label: "Gemini 周", id: "g-week")]
+        let codexReal = [codexRing("five_hour", label: "Codex 5h"), codexRing("weekly", label: "Codex 周")].compactMap { $0 }
+        let codex = codexReal.isEmpty
+            ? [Ring(id: "x-five_hour", label: "Codex 5h", symbol: codeSymbol, pct: nil, color: codexSilver, sub: ""),
+               Ring(id: "x-weekly", label: "Codex 周", symbol: codeSymbol, pct: nil, color: codexSilver, sub: "")]
+            : codexReal
+        let groups: [String: [Ring]] = ["claude": claude, "gemini": gemini, "codex": codex]
+        let has: [String: Bool] = ["claude": claude.contains { $0.pct != nil },
+                                   "gemini": gemini.contains { $0.pct != nil },
+                                   "codex": !codexReal.isEmpty]
+        let all = ["claude", "gemini", "codex"]
+        let want = ((readJSON("config.json")?["show"] as? [String]) ?? []).map { $0.lowercased() }
+        var order = want.filter { groups[$0] != nil }
+        var showMac = want.contains("mac")
+        if order.isEmpty && !showMac {
+            showMac = true
+            order = all.filter { has[$0] == true }
+            if order.isEmpty { order = all }
+        }
+        rings = (showMac ? [mac] : []) + order.flatMap { groups[$0] ?? [] }
     }
 }
 

@@ -1,0 +1,2 @@
+# Windows 文件原样保存（CRLF 换行 + UTF-8 BOM），否则 PowerShell 读中文会乱码
+windows/** -text

@@ -2,5 +2,3 @@ build/
 __pycache__/
 *.pyc
 .DS_Store
-# iPhone 小组件还没测通，暂不发布
-ios/
