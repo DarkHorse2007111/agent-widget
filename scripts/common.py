@@ -3,6 +3,8 @@ import json, os, shutil, tempfile
 
 DATA_DIR = os.path.expanduser("~/.agent-widget")
 ICLOUD_DIR = os.path.expanduser("~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents")
+# 普通 iCloud 云盘里的 AgentWidget 文件夹：手机上用 Scriptable 的“文件书签”指向它，比依赖 Scriptable 专属文件夹更可靠
+CLOUDDOCS_DIR = os.path.expanduser("~/Library/Mobile Documents/com~apple~CloudDocs/AgentWidget")
 os.makedirs(DATA_DIR, exist_ok=True)
 
 
@@ -28,22 +30,34 @@ def _strip(o):
     return o
 
 
-def sync_icloud():
-    """同步一份到 iCloud 云盘里 Scriptable 的文件夹，给 iPhone 小组件用。只在数据变化时写。"""
+def _write_if_changed(folder, combined):
+    target = os.path.join(folder, "agent-usage.json")
     try:
-        if not os.path.isdir(ICLOUD_DIR):
-            return
-        combined = {"claude": load("claude.json"), "gemini": load("gemini.json")}
-        target = os.path.join(ICLOUD_DIR, "agent-usage.json")
-        try:
-            with open(target) as f:
-                if _strip(json.load(f)) == _strip(combined):
-                    return
-        except Exception:
-            pass
-        fd, tmp = tempfile.mkstemp(dir=DATA_DIR)
-        with os.fdopen(fd, "w") as f:
-            json.dump(combined, f)
-        shutil.move(tmp, target)
+        with open(target) as f:
+            if _strip(json.load(f)) == _strip(combined):
+                return
     except Exception:
         pass
+    fd, tmp = tempfile.mkstemp(dir=DATA_DIR)
+    with os.fdopen(fd, "w") as f:
+        json.dump(combined, f)
+    shutil.move(tmp, target)
+
+
+def sync_icloud():
+    """同步一份到 iCloud 云盘，给 iPhone 小组件用。只在数据变化时写。"""
+    combined = {"claude": load("claude.json"), "gemini": load("gemini.json"), "codex": load("codex.json")}
+    targets = []
+    if os.path.isdir(ICLOUD_DIR):
+        targets.append(ICLOUD_DIR)
+    if os.path.isdir(os.path.dirname(CLOUDDOCS_DIR)):   # iCloud 云盘开着才建文件夹
+        try:
+            os.makedirs(CLOUDDOCS_DIR, exist_ok=True)
+            targets.append(CLOUDDOCS_DIR)
+        except Exception:
+            pass
+    for folder in targets:
+        try:
+            _write_if_changed(folder, combined)
+        except Exception:
+            pass

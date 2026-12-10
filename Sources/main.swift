@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 import IOKit.ps
 
 // 数据目录：采集脚本把 Claude / Gemini 额度写到这里
@@ -16,6 +17,7 @@ struct Ring: Identifiable {
 
 let clay = Color(red: 0.85, green: 0.47, blue: 0.34)     // Claude 陶土橙
 let geminiBlue = Color(red: 0.30, green: 0.55, blue: 0.96)
+let codexSilver = Color(red: 0.86, green: 0.88, blue: 0.92)  // ChatGPT 黑白配色，用浅银灰
 let appleGreen = Color(red: 0.19, green: 0.82, blue: 0.35)
 let lowRed = Color(red: 1.0, green: 0.27, blue: 0.23)
 
@@ -131,15 +133,25 @@ final class WidgetModel: ObservableObject {
         return Ring(id: id, label: label, symbol: "sparkle", pct: pct, color: geminiBlue, sub: countdown(reset))
     }
 
+    // Codex（ChatGPT）：格式同 Claude；没有 codex.json 或该窗口不存在（免费账号可能只有一个窗口）就不显示
+    private func codexRing(_ key: String, label: String) -> Ring? {
+        guard let w = (readJSON("codex.json")?[key]) as? [String: Any], let used = num(w["used_percentage"]) else { return nil }
+        let reset = num(w["resets_at"])
+        let pct = (reset ?? .infinity) < Date().timeIntervalSince1970 ? 100 : max(0, 100 - used)
+        return Ring(id: "x-\(key)", label: label, symbol: "chevron.left.forwardslash.chevron.right",
+                    pct: pct, color: codexSilver, sub: countdown(reset))
+    }
+
     func reload() {
         let (bat, onAC) = battery()
+        let codex = [codexRing("five_hour", label: "Codex 5h"), codexRing("weekly", label: "Codex 周")].compactMap { $0 }
         rings = [
             Ring(id: "mac", label: "Mac", symbol: onAC ? "bolt.fill" : "laptopcomputer", pct: bat, color: appleGreen, sub: onAC ? "充电中" : ""),
             claudeRing("five_hour", label: "Claude 5h"),
             claudeRing("seven_day", label: "Claude 7天"),
             geminiRing(match: ["5h", "five"], label: "Gemini 5h", id: "g-5h"),
             geminiRing(match: ["week", "7d"], label: "Gemini 周", id: "g-week"),
-        ]
+        ] + codex
     }
 }
 
@@ -210,10 +222,24 @@ struct WidgetView: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow!
+    var host: NSHostingView<WidgetView>!
+    var sub: AnyCancellable?
     let model = WidgetModel()
 
+    // 圆环数量变了（比如刚登录 Codex）就重新算窗口大小，右上角位置不动
+    func fitWindow() {
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        var f = window.frame
+        guard abs(f.width - size.width) > 0.5 || abs(f.height - size.height) > 0.5 else { return }
+        f.origin.x = f.maxX - size.width
+        f.origin.y = f.maxY - size.height
+        f.size = size
+        window.setFrame(f, display: true)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let host = NSHostingView(rootView: WidgetView(model: model))
+        host = NSHostingView(rootView: WidgetView(model: model))
         let size = host.fittingSize
         host.frame = NSRect(origin: .zero, size: size)
         window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -229,7 +255,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.setFrameOrigin(NSPoint(x: s.maxX - size.width - 24, y: s.maxY - size.height - 24))
         }
         window.setFrameAutosaveName("AgentWidget")
+        fitWindow()   // 记住的位置可能来自旧版本（圆环数量不同）
         window.orderFront(nil)
+        sub = model.$rings.map { $0.count }.removeDuplicates().receive(on: RunLoop.main)
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.fitWindow() } }
     }
 }
 

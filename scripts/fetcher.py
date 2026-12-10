@@ -9,6 +9,8 @@
           令牌只在内存里用一次，不写盘、不打印。
   Gemini：找到本机正在运行的 Antigravity 语言服务进程，向 127.0.0.1 上的本地端口查询额度。
           不对外发请求。
+  Codex ：读取 Codex 的登录信息（~/.codex/auth.json，或钥匙串里的 "Codex Auth"），
+          查询 chatgpt.com/backend-api/wham/usage。只读不写，不刷新令牌（刷新会让 Codex 自己的令牌失效）。
 """
 import datetime, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 
@@ -18,6 +20,7 @@ from common import load, save, sync_icloud
 STATE = "fetcher_state.json"
 CLAUDE_INTERVAL = 120          # Claude 接口每 2 分钟最多查一次
 GEMINI_INTERVAL = 60           # 本地服务每分钟最多查一次
+CODEX_INTERVAL = 120           # ChatGPT 接口每 2 分钟最多查一次
 BACKOFF = 600                  # 出错（如 429 / 401）后等 10 分钟再试
 DEBUG = bool(os.environ.get("AGENT_WIDGET_DEBUG"))
 
@@ -280,6 +283,91 @@ def fetch_gemini(state):
     log("gemini: ok", quota)
 
 
+# ---------------- Codex（ChatGPT） ----------------
+
+def codex_home():
+    return os.path.expanduser(os.environ.get("CODEX_HOME") or "~/.codex")
+
+
+def _codex_from_blob(d):
+    """auth.json 和钥匙串里存的是同一种结构：tokens.access_token / tokens.account_id。"""
+    if not isinstance(d, dict):
+        return None
+    t = d.get("tokens") or {}
+    tok = t.get("access_token") or t.get("accessToken")
+    if not tok:
+        return None
+    return tok, t.get("account_id") or t.get("accountId")
+
+
+def codex_auth():
+    try:
+        with open(os.path.join(codex_home(), "auth.json")) as f:
+            r = _codex_from_blob(json.load(f))
+            if r:
+                return r
+    except Exception:
+        pass
+    if sys.platform == "darwin":   # cli_auth_credentials_store = "keyring" 时存在钥匙串
+        try:
+            out = subprocess.run(["security", "find-generic-password", "-s", "Codex Auth", "-w"],
+                                 capture_output=True, text=True, timeout=10)
+            if out.returncode == 0:
+                return _codex_from_blob(json.loads(out.stdout))
+        except Exception:
+            pass
+    return None
+
+
+def parse_codex(data):
+    """按窗口长度归类：一天以内算“5 小时”，更长的算“每周”。免费账号可能只有其中一个窗口。"""
+    rl = (data or {}).get("rate_limit") or {}
+    out = {}
+    for w in (rl.get("primary_window"), rl.get("secondary_window")):
+        if not isinstance(w, dict) or w.get("used_percent") is None:
+            continue
+        secs = w.get("limit_window_seconds") or 0
+        reset = w.get("reset_at")
+        if reset is None and w.get("reset_after_seconds") is not None:
+            reset = time.time() + float(w["reset_after_seconds"])
+        if isinstance(reset, (int, float)) and reset > 1e12:
+            reset = reset / 1000
+        key = "five_hour" if secs and secs <= 86400 else "weekly"
+        out[key] = {"used_percentage": float(w["used_percent"]), "resets_at": reset, "window_seconds": secs}
+    return out
+
+
+def fetch_codex(state):
+    auth = codex_auth()
+    if not auth:
+        log("codex: not logged in")
+        return
+    token, account = auth
+    headers = {"Authorization": f"Bearer {token}", "User-Agent": "codex-cli", "Accept": "application/json"}
+    if account:
+        headers["ChatGPT-Account-Id"] = account
+    req = urllib.request.Request("https://chatgpt.com/backend-api/wham/usage", headers=headers)
+    del token, headers
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.load(r)
+    except urllib.error.HTTPError as e:
+        log("codex: http", e.code)    # 401 = 令牌过期，打开一次 Codex 就会续上
+        state["codex_next"] = time.time() + BACKOFF
+        return
+    except Exception as e:
+        log("codex:", e)
+        return
+    if DEBUG:   # 调试用：保存原始返回（不含令牌），方便排查接口变化
+        save("codex_last_payload.json", data)
+    windows = parse_codex(data)
+    if not windows:
+        log("codex: no rate_limit in response", list(data) if isinstance(data, dict) else type(data))
+        return
+    save("codex.json", {"updated": time.time(), "source": "api", "plan": data.get("plan_type"), **windows})
+    log("codex: ok", data.get("plan_type"), windows)
+
+
 def main():
     state = load(STATE)
     if due(state, "claude", CLAUDE_INTERVAL):
@@ -288,6 +376,9 @@ def main():
     if due(state, "gemini", GEMINI_INTERVAL):
         state["gemini_last"] = time.time()
         fetch_gemini(state)
+    if due(state, "codex", CODEX_INTERVAL):
+        state["codex_last"] = time.time()
+        fetch_codex(state)
     save(STATE, state)
     sync_icloud()
 
@@ -295,7 +386,7 @@ def main():
 if __name__ == "__main__":
     if "--force" in sys.argv:
         s = load(STATE)
-        for k in ("claude_last", "claude_next", "gemini_last", "gemini_next"):
+        for k in ("claude_last", "claude_next", "gemini_last", "gemini_next", "codex_last", "codex_next"):
             s.pop(k, None)
         save(STATE, s)
     main()
