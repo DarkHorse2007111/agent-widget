@@ -30,7 +30,6 @@
 - [iPhone 小组件](#iphone-小组件)
 - [只显示其中几家 / 调整顺序](#只显示其中几家--调整顺序)
 - [常见问题](#常见问题)
-- [安卓手机](#安卓手机)
 - [隐私和原理](#隐私和原理)
 - [卸载](#卸载)
 
@@ -231,15 +230,6 @@ Claude 和 Codex 最多每 2 分钟查一次（太频繁会被限制），Gemini
 **换了新版本怎么更新？**
 
 重新下载 ZIP，再装一次就行（Mac 双击 `安装.command`，Windows 双击 `安装.bat`），会自动覆盖旧版本。
-
----
-
-## 安卓手机
-
-本项目不做安卓版。安卓上可以试试这些现成的应用（第三方应用，作者没有用过，请自己判断）：
-
-- **AI Usage: Claude, Codex & more**（Google Play）：支持 Claude、Codex、Gemini CLI、Antigravity 等
-- **[CodexMeter](https://github.com/KyoMio/CodexMeter)**：开源的安卓额度面板，支持 Codex 等
 
 ---
 
