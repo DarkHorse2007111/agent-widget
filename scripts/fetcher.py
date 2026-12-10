@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""主动查询额度：桌面小组件每分钟调用一次。
+这样你在 Claude 客户端或 Antigravity 编辑器里聊天，圆环也会跟着变。
+
+注意：两个接口都是非官方的（没有公开文档），随时可能失效。
+失效时脚本静默退出，小组件继续用状态栏采集到的数据。
+
+  Claude：读取 Claude Code 存在钥匙串里的登录令牌，查询 api.anthropic.com/api/oauth/usage。
+          令牌只在内存里用一次，不写盘、不打印。
+  Gemini：找到本机正在运行的 Antigravity 语言服务进程，向 127.0.0.1 上的本地端口查询额度。
+          不对外发请求。
+"""
+import datetime, json, os, re, subprocess, sys, time, urllib.error, urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import load, save, sync_icloud
+
+STATE = "fetcher_state.json"
+CLAUDE_INTERVAL = 120          # Claude 接口每 2 分钟最多查一次
+GEMINI_INTERVAL = 60           # 本地服务每分钟最多查一次
+BACKOFF = 600                  # 出错（如 429 / 401）后等 10 分钟再试
+DEBUG = bool(os.environ.get("AGENT_WIDGET_DEBUG"))
+
+
+def log(*a):
+    if DEBUG:
+        print(*a, file=sys.stderr)
+
+
+def iso_to_epoch(s):
+    if not s or not isinstance(s, str):
+        return None
+    try:
+        s = s.replace("Z", "+00:00")
+        if "." in s:   # 截掉过长的小数秒，兼容 Python 3.9 的 fromisoformat
+            head, rest = s.split(".", 1)
+            frac = re.match(r"\d+", rest).group(0)
+            s = head + "." + frac[:6].ljust(6, "0") + rest[len(frac):]
+        return datetime.datetime.fromisoformat(s).timestamp()
+    except Exception:
+        return None
+
+
+def due(state, key, interval):
+    return time.time() >= state.get(key + "_next", 0) and time.time() - state.get(key + "_last", 0) >= interval
+
+
+# ---------------- Claude ----------------
+
+def claude_token():
+    try:
+        out = subprocess.run(["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+                             capture_output=True, text=True, timeout=10)
+        if out.returncode == 0:
+            return (json.loads(out.stdout).get("claudeAiOauth") or {}).get("accessToken") or None
+    except Exception:
+        pass
+    try:   # Linux / 旧版本会存成文件
+        with open(os.path.expanduser("~/.claude/.credentials.json")) as f:
+            return (json.load(f).get("claudeAiOauth") or {}).get("accessToken") or None
+    except Exception:
+        return None
+
+
+def fetch_claude(state):
+    token = claude_token()
+    if not token:
+        log("claude: no token")
+        return
+    req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
+        "Authorization": f"Bearer {token}",
+        "anthropic-beta": "oauth-2025-04-20",
+        "User-Agent": "agent-widget",
+    })
+    del token
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.load(r)
+    except urllib.error.HTTPError as e:
+        log("claude: http", e.code)   # 401 = 令牌过期，打开一次 Claude Code 就会续上
+        state["claude_next"] = time.time() + BACKOFF
+        return
+    except Exception as e:
+        log("claude:", e)
+        return
+
+    def win(w):
+        if not isinstance(w, dict) or w.get("utilization") is None:
+            return None
+        return {"used_percentage": float(w["utilization"]), "resets_at": iso_to_epoch(w.get("resets_at"))}
+
+    old = load("claude.json")
+    five, seven = win(data.get("five_hour")), win(data.get("seven_day"))
+    if five is None and seven is None:
+        return
+    save("claude.json", {
+        "updated": time.time(), "source": "api", "model": old.get("model"),
+        "five_hour": five or old.get("five_hour"),
+        "seven_day": seven or old.get("seven_day"),
+    })
+    log("claude: ok", five, seven)
+
+
+# ---------------- Antigravity ----------------
+
+SVC = "/exa.language_server_pb.LanguageServerService/"
+META = {"metadata": {"ideName": "antigravity", "extensionName": "antigravity", "locale": "en", "ideVersion": "unknown"}}
+
+
+class LocalHTTPError(Exception):
+    def __init__(self, code):
+        super().__init__(f"HTTP {code}")
+        self.code = code
+
+
+def post_local(port, tls, token, method):
+    """用系统 curl 发请求：macOS 自带的 Python 用的是老版 LibreSSL，和 Antigravity 本地服务握手会失败；
+    本地服务的明文端口又只接受 HTTP/2，所以统一交给 curl。令牌通过标准输入传给 curl，不出现在进程列表里。"""
+    url = f"{'https' if tls else 'http'}://127.0.0.1:{port}{SVC}{method}"
+    args = ["curl", "-sS", "--max-time", "5", "-X", "POST", "-H", "@-",
+            "--data-binary", json.dumps(META), "-w", "\n%{http_code}", url]
+    args[1:1] = ["-k"] if tls else ["--http2-prior-knowledge"]
+    headers = ("Content-Type: application/json\n"
+               "Connect-Protocol-Version: 1\n"
+               f"X-Codeium-Csrf-Token: {token}\n")
+    r = subprocess.run(args, input=headers, capture_output=True, text=True, timeout=10)
+    if r.returncode != 0:
+        raise RuntimeError(f"curl exit {r.returncode}: {r.stderr.strip()[:120]}")
+    body, _, code = r.stdout.rpartition("\n")
+    if code != "200":
+        raise LocalHTTPError(code)
+    return json.loads(body)
+
+
+def pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except PermissionError:
+        return True
+    except Exception:
+        return False
+
+
+def hub_candidates():
+    """新版 Antigravity 会把本地服务的端口和令牌写在 ~/.gemini/antigravity/daemon/hub_<端口>.json。"""
+    import glob
+    out = []
+    for f in sorted(glob.glob(os.path.expanduser("~/.gemini/antigravity/daemon/hub_*.json")),
+                    key=os.path.getmtime, reverse=True):
+        m = re.search(r"hub_(\d+)\.json$", f)
+        try:
+            with open(f) as fh:
+                d = json.load(fh)
+        except Exception:
+            continue
+        token = d.get("csrfToken")
+        pid = d.get("pid")
+        if not m or not token or (pid and not pid_alive(pid)):
+            continue
+        out.append({"pid": pid or 0, "token": token, "ext_port": int(m.group(1)), "hub": True, "ide": True})
+    log("gemini: hub files", [(c["pid"], c["ext_port"]) for c in out])
+    return out
+
+
+def find_candidates():
+    """找 Antigravity 的语言服务进程，取出 PID、端口和 CSRF 令牌。"""
+    try:
+        out = subprocess.run(["pgrep", "-fl", "(agy|language_server)"], capture_output=True, text=True,
+                             timeout=5, env={**os.environ, "LC_ALL": "C"}).stdout
+    except Exception:
+        return []
+    cands = []
+    for line in out.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        pid, cmd = int(parts[0]), parts[1]
+        low = cmd.lower()
+        if not any(f in cmd for f in ("--extension_server_port", "--hub-port", "--csrf_token")):
+            continue
+        if "antigravity" not in low and not ("agy" in low and "--hub" in low):
+            continue
+        token = None
+        m = re.search(r"--csrf_token[=\s]+([A-Za-z0-9-]+)", cmd)
+        if m:
+            token = m.group(1)
+        hub = re.search(r"--hub-port[=\s]+(\d+)", cmd)
+        if not token and hub:   # 新版 agy hub 把令牌放在 daemon 文件里
+            try:
+                with open(os.path.expanduser(f"~/.gemini/antigravity/daemon/hub_{hub.group(1)}.json")) as f:
+                    d = json.load(f)
+                if d.get("pid") == pid:
+                    token = d.get("csrfToken")
+            except Exception:
+                pass
+        if not token:
+            continue
+        pm = re.search(r"--(?:extension_server_port|hub-port)[=\s]+(\d+)", cmd)
+        is_hub = bool(re.search(r"(?:^|\s)--hub(?:\s|=|$)", cmd))
+        cands.append({"pid": pid, "token": token, "ext_port": int(pm.group(1)) if pm else 0, "hub": is_hub,
+                      "ide": "antigravity.app" in low or "--app_data_dir" in low})
+    cands.sort(key=lambda c: not c["ide"])   # 优先编辑器自己的服务
+    log("gemini: process candidates", [(c["pid"], c["ext_port"]) for c in cands])
+    return cands
+
+
+def listening_ports(pid):
+    try:
+        out = subprocess.run(["lsof", "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", str(pid)],
+                             capture_output=True, text=True, timeout=5).stdout
+        return sorted({int(m) for m in re.findall(r":(\d+) \(LISTEN\)", out)})
+    except Exception:
+        return []
+
+
+def parse_summary(data):
+    quota = {}
+    for g in ((data or {}).get("response") or {}).get("groups") or []:
+        for b in g.get("buckets") or []:
+            bid = b.get("bucketId") or b.get("bucket_id")
+            if not bid:
+                continue
+            reset = b.get("resetTime") or b.get("reset_time") or ""
+            frac = b.get("remainingFraction", b.get("remaining_fraction"))
+            if frac is None:   # proto3 省略了 0：有重置时间 = 用完了，没有 = 满的
+                ts = iso_to_epoch(reset)
+                frac = 0.0 if ts and ts > 0 else 1.0
+            entry = {"remaining_fraction": float(frac)}
+            if reset:
+                entry["reset_time"] = reset
+                if iso_to_epoch(reset):
+                    entry["reset_epoch"] = iso_to_epoch(reset)
+            quota[bid] = entry
+    return quota
+
+
+def try_conn(conn):
+    data = post_local(conn["port"], conn["tls"], conn["token"], "RetrieveUserQuotaSummary")
+    return parse_summary(data)
+
+
+def fetch_gemini(state):
+    conn = state.get("ag_conn")
+    quota = None
+    if conn:
+        try:
+            quota = try_conn(conn)
+        except Exception as e:
+            log("gemini: cached conn failed", e)
+            conn = None
+    if not quota:
+        conn = None
+        for c in hub_candidates() + find_candidates():
+            ports = listening_ports(c["pid"]) if c["pid"] else []
+            if c["ext_port"]:
+                ports = [c["ext_port"]] + [p for p in ports if p != c["ext_port"]]
+            for port in ports:
+                for tls in ([False, True] if c["hub"] else [True, False]):
+                    cand = {"pid": c["pid"], "port": port, "tls": tls, "token": c["token"]}
+                    try:
+                        q = try_conn(cand)
+                    except Exception as e:
+                        log(f"gemini: pid {c['pid']} port {port} {'https' if tls else 'http'} -> {e}")
+                        continue
+                    log(f"gemini: pid {c['pid']} port {port} {'https' if tls else 'http'} -> ok, buckets {list(q)}")
+                    if q:
+                        conn, quota = cand, q
+                        break
+                if quota:
+                    break
+            if quota:
+                break
+    state["ag_conn"] = conn
+    if not quota:
+        log("gemini: no local server / no quota")
+        return
+    save("gemini.json", {"updated": time.time(), "source": "local", "model": load("gemini.json").get("model"),
+                         "quota": quota})
+    log("gemini: ok", quota)
+
+
+def main():
+    state = load(STATE)
+    if due(state, "claude", CLAUDE_INTERVAL):
+        state["claude_last"] = time.time()
+        fetch_claude(state)
+    if due(state, "gemini", GEMINI_INTERVAL):
+        state["gemini_last"] = time.time()
+        fetch_gemini(state)
+    save(STATE, state)
+    sync_icloud()
+
+
+if __name__ == "__main__":
+    if "--force" in sys.argv:
+        s = load(STATE)
+        for k in ("claude_last", "claude_next", "gemini_last", "gemini_next"):
+            s.pop(k, None)
+        save(STATE, s)
+    main()
