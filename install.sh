@@ -10,7 +10,7 @@ if ! command -v swiftc >/dev/null || ! command -v python3 >/dev/null; then
 fi
 
 echo "1/5 编译小组件…"
-./build.sh
+bash build.sh
 
 echo "2/5 安装查询脚本…"
 mkdir -p "$HOME/.agent-widget"
