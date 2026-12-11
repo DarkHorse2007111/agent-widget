@@ -2,6 +2,8 @@
 
 把 **Claude**、**Gemini（Antigravity）** 和 **ChatGPT（Codex）** 还剩多少额度，做成苹果电量那样的圆环，放在 **Mac / Windows 桌面**和 **iPhone 主屏幕**上。
 
+iPhone 版的 Claude 和 Codex 也可以**不用电脑，手机自己查**。
+
 用 AI 写东西写到一半，突然提示“额度用完了”？装上这个，一眼就能看到每家还剩多少、多久后恢复。
 
 **Mac 桌面**
@@ -136,41 +138,76 @@ cd ~/Downloads/agent-widget-main && bash install.sh
 
 ## iPhone 小组件
 
-iPhone 自己拿不到这些额度，要靠电脑帮忙：**电脑上的小组件会把数据存一份到 iCloud 云盘，iPhone 再从 iCloud 云盘读**。
+iPhone 上的小组件有两种拿数据的方式，可以一起用：
 
-**需要准备**
+| | 方式 A：电脑同步 | 方式 B：手机直连（不用电脑） |
+| --- | --- | --- |
+| Claude | ✅ | ✅ 打开 Scriptable 运行时刷新 |
+| Gemini | ✅ | ❌ 只能靠电脑 |
+| Codex | ✅ | ✅ 小组件在后台自己刷新 |
 
-- 一台已经装好本小组件的 **Mac 或 Windows 电脑**
-- 电脑和 iPhone 登录**同一个 Apple ID**，并且都打开了 **iCloud 云盘**
-  - Windows 电脑要先装 **iCloud for Windows**（微软商店里免费下载），登录后勾选“iCloud 云盘”
-- iPhone 上安装免费的 **Scriptable** 应用（App Store 里搜 Scriptable）
+两种方式都开了的话，哪边的数据更新就显示哪边的。
 
-**第 1 步：确认数据已经同步过去**
+### 第 1 步：装 Scriptable 和脚本
 
-电脑上的小组件运行几分钟后，iPhone 的“文件”应用 → iCloud 云盘里会出现一个 **AgentWidget** 文件夹，里面有 `agent-usage.json`。看到它再往下做。
+1. iPhone 上安装免费的 **Scriptable** 应用（App Store 里搜 Scriptable）。
+2. 在 iPhone 浏览器里打开本项目的 [`ios/AgentUsage.js`](ios/AgentUsage.js)，点右上角的 **Raw**，全选、复制。
+3. 打开 Scriptable，点 **+** 新建脚本，粘贴进去。
+4. 点最上面的标题，把名字改成 **AgentUsage**。
 
-**第 2 步：告诉 Scriptable 数据在哪**
+### 第 2 步：选数据来源（A、B 选一个或都用）
 
-打开 Scriptable → 左上角的 **设置** → **File Bookmarks** → 添加一个书签 → 选择 iCloud 云盘里的 **AgentWidget** 文件夹 → 书签名字填 **`AgentWidget`**（大小写要一样）。
+**方式 A：电脑同步**
 
-**第 3 步：把脚本放进 Scriptable**
+需要一台装好本小组件的 Mac 或 Windows 电脑，电脑和 iPhone 登录**同一个 Apple ID**，并且都打开了 **iCloud 云盘**。Windows 电脑要先装 **iCloud for Windows**（微软商店里免费下载），登录后勾选“iCloud 云盘”。
 
-1. 在 iPhone 浏览器里打开本项目的 [`ios/AgentUsage.js`](ios/AgentUsage.js)，点右上角的 **Raw**，全选、复制。
-2. 打开 Scriptable，点右上角 **+** 新建脚本，粘贴进去。
-3. 点最上面的标题，把名字改成 **AgentUsage**。
-4. 点右下角 ▶ 运行一次，能看到圆环预览就成功了。
+1. 电脑上的小组件运行几分钟后，iPhone 的“文件”应用 → iCloud 云盘里会出现一个 **AgentWidget** 文件夹，里面有 `agent-usage.json`。
+2. 打开 Scriptable → 左上角的 **设置** → **File Bookmarks** → 添加一个书签 → 选择 iCloud 云盘里的 **AgentWidget** 文件夹 → 书签名字填 **`AgentWidget`**（大小写要一样）。
 
-**第 4 步：放到主屏幕或锁屏**
+**方式 B：手机直连（不用电脑）**
+
+1. 在 Scriptable 里点 **AgentUsage** 运行，会弹出一个菜单，选 **开启 Codex 手机直连（登录 ChatGPT）**。
+2. 会打开 ChatGPT 的网页，**用邮箱登录**（Google、Apple 登录在这个网页里多半用不了）。登录好以后点左上角关掉网页。
+3. 弹出“Codex 手机直连已开启”就成功了。
+4. Claude 也一样：菜单里选 **开启 Claude 手机直连（登录 Claude）**，用邮箱登录 claude.ai。需要 Pro 或 Max 订阅。
+
+几点说明：
+
+- **Codex** 开启后，小组件会在后台自己刷新。ChatGPT 的登录大约 **10 天**过期（作者用免费账号实测），过期后小组件底部会出现一行红字提示，打开 Scriptable 运行一次 AgentUsage、选“刷新并预览”就续上了。
+- **Claude** 只在你打开 Scriptable 运行 AgentUsage 时刷新，小组件显示最近一次的结果（Claude 网页的登录凭证读不到，没法在后台刷新）。
+- 不想用了：运行 AgentUsage，菜单里选 **关闭手机直连**。
+
+### 第 3 步：放到主屏幕或锁屏
 
 - **主屏幕**：长按主屏幕空白处 → 左上角“编辑” → 添加小组件 → 找到 **Scriptable** → 选**中号** → 添加。然后长按这个小组件 → **编辑小组件** → Script 选 **AgentUsage**。
 - **锁屏**：长按锁屏 → 自定 → 锁定屏幕 → 添加小组件 → Scriptable，同样选 AgentUsage。
   长方形显示 4 个额度，圆形显示 1 个，日期那一行显示一句欢迎语。
 
-**要知道的几件事**
+### 改欢迎语
+
+中号小组件底部那一行、锁屏日期那一行的文字都可以改成你喜欢的话。
+
+1. 在 Scriptable 里，点 AgentUsage 卡片右上角的 **···**，进入编辑（直接点卡片是运行，不是编辑）。
+2. 在最上面找到 **欢迎语** 那一段，长这样：
+   ```js
+   const GREETINGS = {
+     claude: { medium: "今天上班辛苦了，要不要泡一下脚？", lock: "✳ 上班辛苦了，泡个脚？" },
+     gemini: { medium: "恭迎神临", lock: "✦ 恭迎神临" },
+     codex:  { medium: "代码交给我", lock: "◈ 代码交给我" },
+   }
+   ```
+   - `medium` 是中号小组件底部那句，`lock` 是锁屏日期那一行（锁屏地方小，尽量短；几句每小时轮换一次）。
+   - **只改引号里面的字**。引号要用英文的 `"`，每行末尾的逗号不要删。
+   - 不想要哪句，把引号里清空就行，比如 `medium: ""`。
+3. 改完点左上角 **✕** 退出，会自动保存。运行一次看看效果。
+
+> 以后用新版本的脚本覆盖时，改过的欢迎语会被换回默认的，记得先把自己的句子存一份。
+
+### 要知道的几件事
 
 - 小组件多久刷新一次是 iPhone 系统决定的，一般十几分钟到半小时一次。**打开 Scriptable 运行一次 AgentUsage，会马上刷新**。
-- 数据来自电脑，**电脑关机或睡眠时，手机上的数字就不会变**。
-- 一直显示“等待电脑同步…”：检查第 1 步的文件在不在、第 2 步书签的名字对不对。
+- 用电脑同步时，**电脑关机或睡眠，手机上的数字就不会变**。
+- 一直显示“还没有数据”：用电脑同步的，检查 iCloud 云盘里 AgentWidget 文件夹在不在、书签名字对不对；用手机直连的，运行 AgentUsage 重新开启一次。
 
 ---
 
@@ -235,7 +272,7 @@ Claude 和 Codex 最多每 2 分钟查一次（太频繁会被限制），Gemini
 
 ## 隐私和原理
 
-这个工具**不收集任何数据，也没有服务器**，所有东西都在你自己的设备上。登录令牌只在内存里用一次，**不保存、不打印、不发给其他地方，也不会修改或刷新你的登录**。
+这个工具**不收集任何数据，也没有服务器**，所有东西都在你自己的设备上。电脑上读取的登录令牌只在内存里用一次，**不保存、不打印、不发给其他地方，也不会修改或刷新你的登录**。
 
 | | Mac | Windows | 查询地址 |
 | --- | --- | --- | --- |
@@ -244,6 +281,11 @@ Claude 和 Codex 最多每 2 分钟查一次（太频繁会被限制），Gemini
 | Gemini | Antigravity 开在本机的服务 | 同左 | 只连 `127.0.0.1`（你自己的电脑），不对外发请求 |
 
 - 查到的额度存在 `.agent-widget` 文件夹里（Mac 在 `~/.agent-widget`，Windows 在 `%USERPROFILE%\.agent-widget`），并同步一份到 iCloud 云盘的 `AgentWidget` 文件夹给 iPhone 用。
+- **iPhone 手机直连**：
+  - 登录是在 Scriptable 自带的网页里，直接打开 ChatGPT、Claude 的官方网站，账号密码由你自己输入，脚本拿不到。
+  - **Codex**：为了让小组件在后台刷新，会把 ChatGPT 网页的访问令牌存进**这台 iPhone 的钥匙串**（只在本机，不同步、不发给其他地方），只用来向 `chatgpt.com` 查额度。菜单里选“关闭手机直连”会删除它。
+  - **Claude**：不保存任何登录凭证，只在已经登录的网页里查一次额度。
+  - 手机查到的额度存在 Scriptable 的 iCloud 文件夹里（`agent-usage-phone.json`）。
 - Mac 版安装时还会把 Claude Code 和 Antigravity 命令行版（`agy`）的状态栏接到本工具上，作为备用数据来源。如果你原来设置过状态栏，原来的显示会保留；配置文件会先备份，卸载时自动还原。
 
 ⚠️ 这三个查询接口都是**非官方的**（没有公开文档），官方更新后可能失效。失效时小组件不会崩，只是对应的圆环显示“—”，等本项目更新即可。
@@ -254,7 +296,7 @@ Claude 和 Codex 最多每 2 分钟查一次（太频繁会被限制），Gemini
 
 - **Mac**：双击 `卸载.command`，或在终端运行 `cd ~/Downloads/agent-widget-main && bash uninstall.sh`
 - **Windows**：双击 `windows` 文件夹里的 `卸载.bat`
-- **iPhone**：删掉主屏幕上的小组件，在 Scriptable 里删掉 AgentUsage 脚本
+- **iPhone**：开过手机直连的，先运行 AgentUsage 选“关闭手机直连”（会删掉手机上存的登录令牌），再删掉主屏幕上的小组件和 Scriptable 里的 AgentUsage 脚本
 
 电脑上卸载会删掉小组件、开机启动和 `.agent-widget` 数据文件夹。iCloud 云盘里的 `AgentWidget` 文件夹不会动，不需要的话可以自己删掉。
 
