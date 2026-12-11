@@ -430,10 +430,33 @@ order.forEach(k => {
 })
 // 底部欢迎语和锁屏文字行：只说显示出来的那几家
 const TALK = ["gemini", "claude", "codex"].filter(k => order.includes(k))
-// 中号小组件宽度有限：超过 5 个圆环时整体缩小，倒计时去掉“后”字
+// 按小组件实际宽度算圆环大小：小号不被裁，中号不挤在中间
+const isSmall = (config.widgetFamily || "") === "small"
+if (isSmall) {
+  // 小号最多放 3 个圆环，多的按顺序省掉（想看全部用中号）
+  let left = 3
+  groups.forEach(g => { g.rings = g.rings.slice(0, Math.max(0, left)); left -= g.rings.length })
+  for (let i = groups.length - 1; i >= 0; i--) if (!groups[i].rings.length) groups.splice(i, 1)
+}
 const total = groups.reduce((n, g) => n + g.rings.length, 0)
-const many = total > 5
-const COL_W = many ? 41 : 58, RING = many ? 36 : 48, ICON = many ? 14 : 18, GAP = many ? 5 : 10
+// 各尺寸屏幕上小组件的宽度（单位是点），宁可偏小一点，保证不裁边
+const SW = Device.screenSize().width
+const WIDGET_W = SW >= 414 ? (isSmall ? 169 : 360)
+  : SW >= 390 ? (isSmall ? 158 : 338)
+  : SW >= 375 ? (isSmall ? 155 : 329)
+  : (isSmall ? 141 : 292)
+const PAD = 6
+const INNER = 2                                   // 同一家两个圆环之间
+const innerGaps = groups.reduce((n, g) => n + Math.max(0, g.rings.length - 1) * INNER, 0)
+const MIN_GAP = isSmall ? 4 : 6                    // 不同家之间至少留多少
+const avail = WIDGET_W - PAD * 2 - innerGaps - MIN_GAP * Math.max(0, groups.length - 1)
+const COL_W = Math.max(30, Math.min(70, Math.floor(avail / Math.max(1, total))))
+const RING = Math.max(28, Math.min(52, COL_W - 8))
+const ICON = Math.round(RING * 0.38)
+// 剩下的宽度平均分到两边和各家之间，让整排铺开
+const spare = avail - COL_W * total
+const GAP = MIN_GAP + Math.max(0, Math.floor(spare / (groups.length + 1)))
+const many = 50 > COL_W   // 列窄时倒计时去掉“后”字、字号小一点
 
 function centeredText(parent, text, font, color) {
   const s = parent.addStack()
@@ -448,7 +471,7 @@ function centeredText(parent, text, font, color) {
 
 const w = new ListWidget()
 w.backgroundColor = new Color("#1C1C1E")
-w.setPadding(12, 6, 12, 6)
+w.setPadding(12, PAD, 12, PAD)
 w.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000)
 
 const row = w.addStack()
