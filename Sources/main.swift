@@ -242,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     var host: NSHostingView<WidgetView>!
     var sub: AnyCancellable?
+    var dragMonitor: Any?
     let model = WidgetModel()
 
     // 圆环数量变了（比如刚登录 Codex）就重新算窗口大小，右上角位置不动
@@ -275,6 +276,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.setFrameAutosaveName("AgentWidget")
         fitWindow()   // 记住的位置可能来自旧版本（圆环数量不同）
         window.orderFront(nil)
+        // 拖动：在小组件上按下左键，就让窗口跟着鼠标走。
+        // 不依赖系统的“按住窗口背景就能拖”——界面是 SwiftUI 画的，在部分 macOS 上按下会被 SwiftUI 接走，系统就不拖了。
+        // 这里在事件分发给界面之前就接住，小组件不在前台时的第一下点击也能拖。右键菜单不受影响。
+        dragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self = self, let w = self.window, event.window === w else { return event }
+            w.performDrag(with: event)
+            return nil
+        }
         sub = model.$rings.map { $0.count }.removeDuplicates().receive(on: RunLoop.main)
             .sink { [weak self] _ in DispatchQueue.main.async { self?.fitWindow() } }
     }
