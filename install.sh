@@ -61,3 +61,4 @@ launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo ""
 echo "安装完成。桌面右上角会出现小组件：拖动可以移动位置，右键可以刷新或退出。"
+echo "菜单栏里也有一个小图标；把小组件拖到屏幕顶部正中松手，会变成灵动岛。"

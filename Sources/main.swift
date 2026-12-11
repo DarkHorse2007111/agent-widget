@@ -22,8 +22,14 @@ let codeSymbol = "chevron.left.forwardslash.chevron.right"
 let appleGreen = Color(red: 0.19, green: 0.82, blue: 0.35)
 let lowRed = Color(red: 1.0, green: 0.27, blue: 0.23)
 
+// 显示方式：桌面小组件 / 灵动岛 / 只用菜单栏（菜单栏图标三种方式下都在）
+enum Mode: String { case desktop, island, menubar }
+
 final class WidgetModel: ObservableObject {
     @Published var rings: [Ring] = []
+    @Published var mode: Mode = .desktop
+    // 菜单栏和灵动岛收起时显示的那一个：第一家 AI 的第一个圆环（一般是 5h），没有就用电量
+    var primary: Ring? { rings.first { $0.id != "mac" } ?? rings.first }
     private var timer: Timer?
 
     private var fetchTimer: Timer?
@@ -210,7 +216,8 @@ struct RingView: View {
     }
 }
 
-struct WidgetView: View {
+// 一排圆环：桌面小组件、灵动岛展开、菜单栏弹窗共用
+struct RingsRow: View {
     @ObservedObject var model: WidgetModel
     var body: some View {
         HStack(spacing: 8) {
@@ -221,29 +228,240 @@ struct WidgetView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color(white: 0.11).opacity(0.94))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
-        )
-        .contextMenu {
-            Button("立即刷新") { model.runFetcher(force: true) }
-            Button("退出小组件") { NSApp.terminate(nil) }
+    }
+}
+
+func controller() -> AppDelegate? { NSApp.delegate as? AppDelegate }
+
+// 右键菜单（桌面小组件、灵动岛共用）
+struct ModeMenuItems: View {
+    @ObservedObject var model: WidgetModel
+    var body: some View {
+        Button("立即刷新") { model.runFetcher(force: true) }
+        Divider()
+        if model.mode != .desktop { Button("显示桌面小组件") { controller()?.setMode(.desktop) } }
+        if model.mode != .island { Button("灵动岛模式") { controller()?.setMode(.island) } }
+        if model.mode != .menubar { Button("只用菜单栏（隐藏桌面小组件）") { controller()?.setMode(.menubar) } }
+        Divider()
+        Button("退出小组件") { NSApp.terminate(nil) }
+    }
+}
+
+struct WidgetView: View {
+    @ObservedObject var model: WidgetModel
+    var body: some View {
+        RingsRow(model: model)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 16)
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(Color(white: 0.11).opacity(0.94))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+            )
+            .contextMenu { ModeMenuItems(model: model) }
+    }
+}
+
+// ───────── 灵动岛 ─────────
+
+// 一块屏幕顶部的几何信息：有刘海就贴着刘海，没有就在菜单栏正中
+struct TopGeo {
+    var notchWidth: CGFloat   // 0 = 没有刘海
+    var barHeight: CGFloat    // 刘海 / 菜单栏高度
+    var centerX: CGFloat
+    var top: CGFloat
+}
+
+func topGeo(_ s: NSScreen) -> TopGeo {
+    let f = s.frame
+    if s.safeAreaInsets.top > 0, let l = s.auxiliaryTopLeftArea, let r = s.auxiliaryTopRightArea {
+        // 只用左右两块的宽度来算刘海，不依赖这两块矩形用的是哪种坐标
+        let notch = max(0, f.width - l.width - r.width)
+        return TopGeo(notchWidth: notch, barHeight: s.safeAreaInsets.top,
+                      centerX: f.minX + l.width + notch / 2, top: f.maxY)
+    }
+    var bar = f.maxY - s.visibleFrame.maxY          // 菜单栏高度（菜单栏设成自动隐藏时是 0）
+    if bar < 20 || bar > 44 { bar = max(24, NSStatusBar.system.thickness) }
+    return TopGeo(notchWidth: 0, barHeight: bar, centerX: f.midX, top: f.maxY)
+}
+
+func displayID(_ s: NSScreen) -> UInt32? {
+    (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+}
+
+final class IslandState: ObservableObject {
+    @Published var expanded = false
+    @Published var notchWidth: CGFloat = 0
+    @Published var barHeight: CGFloat = 30
+    @Published var rowSize: CGSize = .zero     // 一排圆环的大小
+
+    var collapsedSize: CGSize {
+        notchWidth > 0 ? CGSize(width: notchWidth + 2 * 62, height: barHeight)
+                       : CGSize(width: 116, height: barHeight)
+    }
+    var expandedSize: CGSize {
+        CGSize(width: max(rowSize.width + 36, collapsedSize.width),
+               height: barHeight + rowSize.height + 18)
+    }
+}
+
+// 收起时的小圆环
+struct MiniRing: View {
+    let r: Ring?
+    var body: some View {
+        let p = r?.pct ?? 0
+        let tint: Color = (r?.pct ?? 100) <= 20 ? lowRed : (r?.color ?? .white)
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.2), lineWidth: 2.5)
+            Circle().trim(from: 0, to: CGFloat(p / 100))
+                .stroke(tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Image(systemName: r?.symbol ?? "circle").font(.system(size: 7, weight: .bold)).foregroundStyle(.white)
+        }
+        .frame(width: 16, height: 16)
+    }
+}
+
+struct IslandView: View {
+    @ObservedObject var model: WidgetModel
+    @ObservedObject var st: IslandState
+
+    var pctText: String { model.primary?.pct.map { "\(Int($0.rounded()))%" } ?? "—" }
+
+    var body: some View {
+        let size = st.expanded ? st.expandedSize : st.collapsedSize
+        let radius: CGFloat = st.expanded ? 26 : min(14, st.barHeight / 2)
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
+        ZStack(alignment: .top) {
+            shape.fill(Color.black)
+            if st.expanded {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: st.barHeight)
+                    RingsRow(model: model).padding(.top, 4)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .top)))
+            } else {
+                collapsed.transition(.opacity)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(shape)
+        .contextMenu { ModeMenuItems(model: model) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.spring(response: 0.38, dampingFraction: 0.72), value: st.expanded)
+    }
+
+    @ViewBuilder var collapsed: some View {
+        let text = Text(pctText)
+            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(.white)
+        if st.notchWidth > 0 {
+            // 有刘海：圆环在刘海左边，数字在右边
+            HStack(spacing: 0) {
+                MiniRing(r: model.primary).frame(width: 62)
+                Spacer(minLength: st.notchWidth)
+                text.frame(width: 62)
+            }
+            .frame(height: st.barHeight)
+        } else {
+            HStack(spacing: 7) { MiniRing(r: model.primary); text }
+                .frame(height: st.barHeight)
         }
     }
 }
 
+// 灵动岛窗口：不抢焦点的面板
+final class IslandPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    // 系统默认会把窗口挪到菜单栏下面，灵动岛要贴着屏幕最顶上
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+// ───────── 记住模式和位置：~/.agent-widget/mac_position.json ─────────
+
+struct Prefs {
+    var mode: Mode = .desktop
+    var x: Double? = nil        // 桌面小组件左上角（屏幕坐标，左下为原点）
+    var y: Double? = nil
+    var screen: UInt32? = nil   // 灵动岛在哪块屏幕
+
+    static let url = dataDir.appendingPathComponent("mac_position.json")
+    static func load() -> Prefs? {
+        guard let d = try? Data(contentsOf: url),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        var p = Prefs()
+        p.mode = Mode(rawValue: (o["mode"] as? String) ?? "") ?? .desktop
+        p.x = (o["x"] as? NSNumber)?.doubleValue
+        p.y = (o["y"] as? NSNumber)?.doubleValue
+        p.screen = (o["screen"] as? NSNumber)?.uint32Value
+        return p
+    }
+    func save() {
+        var o: [String: Any] = ["mode": mode.rawValue]
+        if let x, let y { o["x"] = (x * 10).rounded() / 10; o["y"] = (y * 10).rounded() / 10 }
+        if let screen { o["screen"] = screen }
+        try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        if let d = try? JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys]) {
+            try? d.write(to: Prefs.url, options: .atomic)
+        }
+    }
+}
+
+// ───────── 菜单栏弹窗 ─────────
+
+struct PopoverView: View {
+    @ObservedObject var model: WidgetModel
+    var body: some View {
+        VStack(spacing: 12) {
+            RingsRow(model: model)
+            HStack(spacing: 8) {
+                Picker("", selection: Binding(get: { model.mode }, set: { controller()?.setMode($0) })) {
+                    Text("桌面").tag(Mode.desktop)
+                    Text("灵动岛").tag(Mode.island)
+                    Text("只用菜单栏").tag(Mode.menubar)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                Spacer(minLength: 0)
+                Button { model.runFetcher(force: true) } label: { Image(systemName: "arrow.clockwise") }
+                    .help("立即刷新")
+                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
+                    .help("退出小组件")
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(14)
+    }
+}
+
+// ───────── 应用 ─────────
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var window: NSWindow!
+    var window: NSWindow!                       // 桌面小组件
     var host: NSHostingView<WidgetView>!
-    var sub: AnyCancellable?
+    var island: IslandPanel!
+    var islandHost: NSHostingView<IslandView>!
+    let islandState = IslandState()
+    var islandScreenID: UInt32?
+    var islandHiddenForFullscreen = false
+    var collapseWork: DispatchWorkItem?
+    var shrinkGen = 0
+    var trackingArea: NSTrackingArea?
+    var statusItem: NSStatusItem!
+    let popover = NSPopover()
+    var subs = Set<AnyCancellable>()
     var dragMonitor: Any?
+    var islandTimer: Timer?
+    var dragging = false
     let model = WidgetModel()
+
+    // ── 桌面小组件 ──
 
     // 圆环数量变了（比如刚登录 Codex）就重新算窗口大小，右上角位置不动
     func fitWindow() {
@@ -257,7 +475,327 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.setFrame(f, display: true)
     }
 
+    func savePrefs() {
+        var p = Prefs()
+        p.mode = model.mode
+        p.x = Double(window.frame.minX)
+        p.y = Double(window.frame.maxY)
+        p.screen = islandScreenID
+        p.save()
+    }
+
+    // 把桌面小组件放回某块屏幕的可见范围内
+    func clampDesk(_ f: NSRect) -> NSRect {
+        let center = NSPoint(x: f.midX, y: f.midY)
+        let s = NSScreen.screens.first { NSMouseInRect(center, $0.frame, false) }
+            ?? NSScreen.screens.max { $0.frame.intersection(f).width * $0.frame.intersection(f).height
+                                      < $1.frame.intersection(f).width * $1.frame.intersection(f).height }
+            ?? NSScreen.main
+        guard let v = s?.visibleFrame else { return f }
+        var r = f
+        r.origin.x = min(max(r.minX, v.minX), v.maxX - r.width)
+        r.origin.y = min(max(r.minY, v.minY), v.maxY - r.height)
+        return r
+    }
+
+    // ── 灵动岛 ──
+
+    func islandScreen() -> NSScreen? {
+        NSScreen.screens.first { displayID($0) == islandScreenID } ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    func measureRow() -> CGSize {
+        let h = NSHostingView(rootView: RingsRow(model: model))
+        return h.fittingSize
+    }
+
+    func islandRect(expanded: Bool) -> NSRect? {
+        guard let s = islandScreen() else { return nil }
+        let g = topGeo(s)
+        let size = expanded ? islandState.expandedSize : islandState.collapsedSize
+        return NSRect(x: (g.centerX - size.width / 2).rounded(), y: g.top - size.height,
+                      width: size.width.rounded(), height: size.height)
+    }
+
+    // 窗口只有胶囊 / 展开面板那么大，空白处不会挡住菜单栏和下面的窗口
+    func layoutIsland() {
+        guard let s = islandScreen() else { return }
+        let g = topGeo(s)
+        islandState.notchWidth = g.notchWidth
+        islandState.barHeight = g.barHeight
+        islandState.rowSize = measureRow()
+        if let r = islandRect(expanded: islandState.expanded) { island.setFrame(r, display: true) }
+    }
+
+    func expandIsland() {
+        collapseWork?.cancel(); collapseWork = nil
+        guard !islandState.expanded, !dragging else { return }
+        shrinkGen += 1
+        if let r = islandRect(expanded: true) { island.setFrame(r, display: true) }
+        DispatchQueue.main.async { self.islandState.expanded = true }
+    }
+
+    func scheduleCollapse() {
+        guard islandState.expanded, collapseWork == nil, !dragging else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.collapseWork = nil
+            // 再确认一次鼠标确实不在上面
+            if NSMouseInRect(NSEvent.mouseLocation, self.island.frame, false) || self.dragging { return }
+            self.islandState.expanded = false
+            self.shrinkGen += 1
+            let gen = self.shrinkGen
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                guard gen == self.shrinkGen, !self.islandState.expanded, self.model.mode == .island,
+                      let r = self.islandRect(expanded: false) else { return }
+                self.island.setFrame(r, display: true)
+            }
+        }
+        collapseWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+    }
+
+    func installTracking() {
+        if let t = trackingArea { islandHost.removeTrackingArea(t) }
+        let t = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                               owner: self, userInfo: nil)
+        islandHost.addTrackingArea(t)
+        trackingArea = t
+    }
+    @objc(mouseEntered:) func mouseEntered(with event: NSEvent) {
+        // 系统偶尔会在鼠标不在上面时也发“进入”，再确认一次
+        if model.mode == .island, NSMouseInRect(NSEvent.mouseLocation, island.frame, false) { expandIsland() }
+    }
+    @objc(mouseExited:) func mouseExited(with event: NSEvent) { if model.mode == .island { scheduleCollapse() } }
+
+    // 当前屏幕上有全屏应用（窗口盖住整块屏幕，菜单栏也藏起来了）
+    func screenHasFullscreenApp(_ s: NSScreen) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]],
+              let primaryH = NSScreen.screens.first?.frame.height else { return false }
+        let f = s.frame
+        let cg = CGRect(x: f.minX, y: primaryH - f.maxY, width: f.width, height: f.height)  // 换成左上为原点
+        let me = ProcessInfo.processInfo.processIdentifier
+        for w in list {
+            guard (w[kCGWindowLayer as String] as? Int) == 0,
+                  (w[kCGWindowOwnerPID as String] as? Int32) != me,
+                  let b = w[kCGWindowBounds as String] as? [String: Any],
+                  let r = CGRect(dictionaryRepresentation: b as CFDictionary) else { continue }
+            if abs(r.minX - cg.minX) < 1, abs(r.minY - cg.minY) < 1,
+               abs(r.width - cg.width) < 1, abs(r.height - cg.height) < 1 { return true }
+        }
+        return false
+    }
+
+    // 灵动岛模式下定时检查：全屏时隐藏；鼠标进出兜底（个别情况下系统不发进出事件）
+    func islandTick() {
+        guard model.mode == .island, let s = islandScreen() else { return }
+        let full = screenHasFullscreenApp(s)
+        if full != islandHiddenForFullscreen {
+            islandHiddenForFullscreen = full
+            if full { island.orderOut(nil) } else { layoutIsland(); island.orderFrontRegardless() }
+        }
+        guard !full, !dragging else { return }
+        let inside = NSMouseInRect(NSEvent.mouseLocation, island.frame, false)
+        if inside && !islandState.expanded { expandIsland() }
+        if !inside && islandState.expanded { scheduleCollapse() }
+        if inside { collapseWork?.cancel(); collapseWork = nil }
+    }
+
+    func showIsland() {
+        islandHiddenForFullscreen = false
+        islandState.expanded = false
+        layoutIsland()
+        island.alphaValue = 0
+        island.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.25; island.animator().alphaValue = 1 }
+        islandTimer?.invalidate()
+        islandTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.islandTick() }
+        islandTick()
+    }
+
+    func hideIsland() {
+        islandTimer?.invalidate(); islandTimer = nil
+        collapseWork?.cancel(); collapseWork = nil
+        island.orderOut(nil)
+        islandState.expanded = false
+    }
+
+    // 桌面小组件吸进灵动岛
+    // restore：之后回到桌面模式时小组件放在哪（拖上来吸附时用拖动前的位置）
+    func enterIsland(on s: NSScreen, animated: Bool, restore: NSRect? = nil) {
+        let deskFrame = restore ?? window.frame
+        islandScreenID = displayID(s)
+        model.mode = .island
+        if animated && window.isVisible {
+            let g = topGeo(s)
+            let small = NSRect(x: g.centerX - 60, y: g.top - g.barHeight, width: 120, height: g.barHeight)
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.22
+                window.animator().setFrame(small, display: true)
+                window.animator().alphaValue = 0
+            }, completionHandler: {
+                self.window.orderOut(nil)
+                self.window.setFrame(deskFrame, display: false)
+                self.window.alphaValue = 1
+                if self.model.mode == .island { self.showIsland() }
+            })
+        } else {
+            window.orderOut(nil)
+            window.setFrame(deskFrame, display: false)
+            showIsland()
+        }
+        var p = Prefs()
+        p.mode = .island
+        p.x = Double(deskFrame.minX); p.y = Double(deskFrame.maxY)
+        p.screen = islandScreenID
+        p.save()
+    }
+
+    func setMode(_ m: Mode) {
+        popover.performClose(nil)
+        switch m {
+        case .island:
+            guard model.mode != .island else { return }
+            let s = window.isVisible ? (window.screen ?? NSScreen.main) : (islandScreen() ?? NSScreen.main)
+            if let s { enterIsland(on: s, animated: window.isVisible) }
+            return
+        case .desktop:
+            hideIsland()
+            window.setFrame(clampDesk(window.frame), display: false)
+            window.alphaValue = 1
+            window.orderFront(nil)
+        case .menubar:
+            hideIsland()
+            window.orderOut(nil)
+        }
+        model.mode = m
+        savePrefs()
+    }
+
+    // ── 拖动 ──
+
+    func whenMouseUp(_ f: @escaping () -> Void) {
+        if NSEvent.pressedMouseButtons & 1 == 0 { f(); return }
+        Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { t in
+            if NSEvent.pressedMouseButtons & 1 == 0 { t.invalidate(); f() }
+        }
+    }
+
+    // 松手时离某块屏幕的顶部正中够近，就吸成灵动岛
+    func snapScreen(for f: NSRect) -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        guard let s = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? window.screen
+        else { return nil }
+        let g = topGeo(s)
+        let dx = abs(f.midX - g.centerX)
+        let dy = s.visibleFrame.maxY - f.maxY          // 小组件顶边到菜单栏下沿的距离
+        return (dx <= 100 && dy <= 80) ? s : nil
+    }
+
+    func dragDesk(_ e: NSEvent) {
+        let start = window.frame
+        window.performDrag(with: e)
+        whenMouseUp { [weak self] in
+            guard let self else { return }
+            let f = self.window.frame
+            guard hypot(f.minX - start.minX, f.minY - start.minY) > 2 else { return }   // 只是点了一下
+            if let s = self.snapScreen(for: f) {
+                self.enterIsland(on: s, animated: true, restore: start)
+            } else {
+                self.savePrefs()
+            }
+        }
+    }
+
+    func dragIsland(_ e: NSEvent) {
+        guard let home = islandRect(expanded: islandState.expanded) else { return }
+        dragging = true
+        collapseWork?.cancel(); collapseWork = nil
+        island.performDrag(with: e)
+        whenMouseUp { [weak self] in
+            guard let self else { return }
+            self.dragging = false
+            let f = self.island.frame
+            if home.maxY - f.maxY > 50 {
+                // 往下拖出来了：在松手的地方变回桌面小组件（顶边中点对齐）
+                self.hideIsland()
+                var d = self.window.frame
+                d.origin.x = f.midX - d.width / 2
+                d.origin.y = f.maxY - d.height
+                self.window.setFrame(self.clampDesk(d), display: false)
+                self.window.alphaValue = 1
+                self.window.orderFront(nil)
+                self.model.mode = .desktop
+                self.savePrefs()
+            } else if f.origin != home.origin {
+                // 没拖够：弹回去
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.25
+                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    self.island.animator().setFrame(home, display: true)
+                }
+            }
+        }
+    }
+
+    // ── 菜单栏图标 ──
+
+    func updateStatus() {
+        guard let b = statusItem.button else { return }
+        let r = model.primary
+        let img = NSImage(systemSymbolName: r?.symbol ?? "circle.dashed", accessibilityDescription: "Agent 额度")?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
+        img?.isTemplate = true
+        b.image = img
+        b.imagePosition = .imageLeading
+        let t = r?.pct.map { " \(Int($0.rounded()))%" } ?? " —"
+        b.attributedTitle = NSAttributedString(string: t, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)])
+        b.toolTip = r.map { "\($0.label) 剩余" + ($0.sub.isEmpty ? "" : "，\($0.sub)重置") }
+    }
+
+    func statusMenu() -> NSMenu {
+        let m = NSMenu()
+        func item(_ title: String, _ sel: Selector, _ on: Bool = false) {
+            let i = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+            i.target = self
+            i.state = on ? .on : .off
+            m.addItem(i)
+        }
+        item("显示桌面小组件", #selector(menuDesktop), model.mode == .desktop)
+        item("灵动岛模式", #selector(menuIsland), model.mode == .island)
+        item("只用菜单栏（隐藏桌面小组件）", #selector(menuBarOnly), model.mode == .menubar)
+        m.addItem(.separator())
+        item("立即刷新", #selector(menuRefresh))
+        item("退出小组件", #selector(menuQuit))
+        return m
+    }
+    @objc func menuDesktop() { setMode(.desktop) }
+    @objc func menuIsland() { setMode(.island) }
+    @objc func menuBarOnly() { setMode(.menubar) }
+    @objc func menuRefresh() { model.runFetcher(force: true) }
+    @objc func menuQuit() { NSApp.terminate(nil) }
+
+    @objc func statusClicked(_ sender: NSStatusBarButton) {
+        let e = NSApp.currentEvent
+        if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true {
+            popover.performClose(nil)
+            statusItem.menu = statusMenu()
+            sender.performClick(nil)       // 弹出菜单
+            statusItem.menu = nil          // 还原，下次左键仍然是弹窗
+            return
+        }
+        if popover.isShown { popover.performClose(nil); return }
+        if let v = popover.contentViewController?.view { popover.contentSize = v.fittingSize }
+        NSApp.activate(ignoringOtherApps: true)   // 不激活的话点别处弹窗不会自动关
+        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+    }
+
+    // ── 启动 ──
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 桌面小组件
         host = NSHostingView(rootView: WidgetView(model: model))
         let size = host.fittingSize
         host.frame = NSRect(origin: .zero, size: size)
@@ -270,22 +808,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         window.isMovableByWindowBackground = true
-        if !window.setFrameUsingName("AgentWidget"), let s = NSScreen.main?.visibleFrame {
+
+        // 灵动岛：比菜单栏高，所有桌面空间都显示；不加 .fullScreenAuxiliary，全屏应用的空间里不出现
+        islandHost = NSHostingView(rootView: IslandView(model: model, st: islandState))
+        island = IslandPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 32),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        island.contentView = islandHost
+        island.isOpaque = false
+        island.backgroundColor = .clear
+        island.hasShadow = false
+        island.isFloatingPanel = true     // 要在设置层级之前，不然会把层级改回“浮动”
+        island.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+        island.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        island.hidesOnDeactivate = false
+        island.becomesKeyOnlyIfNeeded = true
+        installTracking()
+
+        // 菜单栏图标
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.autosaveName = "AgentWidgetStatus"
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(statusClicked(_:))
+        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        popover.behavior = .transient
+        popover.animates = true
+        popover.appearance = NSAppearance(named: .darkAqua)
+        popover.contentViewController = NSHostingController(rootView: PopoverView(model: model))
+        updateStatus()
+
+        // 恢复上次的模式和位置（没有记录就沿用旧版本系统记住的位置，再没有就放右上角）
+        let prefs = Prefs.load()
+        islandScreenID = prefs?.screen
+        if let p = prefs, let x = p.x, let y = p.y {
+            window.setFrameTopLeftPoint(NSPoint(x: x, y: y))
+        } else if !window.setFrameUsingName("AgentWidget"), let s = NSScreen.main?.visibleFrame {
             window.setFrameOrigin(NSPoint(x: s.maxX - size.width - 24, y: s.maxY - size.height - 24))
         }
-        window.setFrameAutosaveName("AgentWidget")
         fitWindow()   // 记住的位置可能来自旧版本（圆环数量不同）
-        window.orderFront(nil)
+        window.setFrame(clampDesk(window.frame), display: false)   // 屏幕可能拔掉了
+        switch prefs?.mode ?? .desktop {
+        case .desktop: model.mode = .desktop; window.orderFront(nil)
+        case .island: enterIsland(on: islandScreen() ?? NSScreen.main!, animated: false)
+        case .menubar: model.mode = .menubar
+        }
+
         // 拖动：在小组件上按下左键，就让窗口跟着鼠标走。
         // 不依赖系统的“按住窗口背景就能拖”——界面是 SwiftUI 画的，在部分 macOS 上按下会被 SwiftUI 接走，系统就不拖了。
         // 这里在事件分发给界面之前就接住，小组件不在前台时的第一下点击也能拖。右键菜单不受影响。
         dragMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            guard let self = self, let w = self.window, event.window === w else { return event }
-            w.performDrag(with: event)
-            return nil
+            guard let self else { return event }
+            if event.window === self.window { self.dragDesk(event); return nil }
+            if event.window === self.island { self.dragIsland(event); return nil }
+            return event
         }
-        sub = model.$rings.map { $0.count }.removeDuplicates().receive(on: RunLoop.main)
-            .sink { [weak self] _ in DispatchQueue.main.async { self?.fitWindow() } }
+
+        model.$rings.receive(on: RunLoop.main).sink { [weak self] rings in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.updateStatus()
+                self.fitWindow()
+                if self.model.mode == .island {
+                    let row = self.measureRow()
+                    if row != self.islandState.rowSize { self.layoutIsland() }
+                }
+            }
+        }.store(in: &subs)
+
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            if self.model.mode == .island { self.layoutIsland() }
+            if self.model.mode == .desktop { self.window.setFrame(self.clampDesk(self.window.frame), display: true) }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            self?.islandTick()
+        }
+    }
+
+    // 只用菜单栏时又双击打开了应用：把桌面小组件找回来（以防菜单栏图标被刘海挡住找不到）
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if model.mode == .menubar { setMode(.desktop) }
+        return false
     }
 }
 
