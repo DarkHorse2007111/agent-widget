@@ -265,8 +265,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
-        // 贴在桌面层：在壁纸之上、普通窗口之下
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)))
+        // 贴在桌面层：比桌面图标高一层（不然会被访达的桌面图标盖住，点不到也拖不动），但仍在所有普通窗口之下
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         window.isMovableByWindowBackground = true
         if !window.setFrameUsingName("AgentWidget"), let s = NSScreen.main?.visibleFrame {
